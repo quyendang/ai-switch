@@ -4,6 +4,12 @@
 
 Reliability, safety and context-efficiency release. Backward compatible with 1.x and 2.0 memory files.
 
+### Self-healing (resilience to recoverable agent mistakes)
+- **Real incident:** an agent wrote the checkpoint archive to an unsupported path, found the right one, then stopped because the protocol said "exit 3 = stop". Now: errors carry a **class** (`recoverable` / `reconcile` / `critical` / `blocked` / `partial`), `try:` hints and valid paths (`--json` → `error.class`, `error.suggest`); the protocol and all six skills say to act on the class, retry recoverable errors at most twice, and stop only for `critical`.
+- `write` re-roots a wrongly placed archive path (`docs/archive/x.md`, `archive/x.md`, …) to `.ai-switch/archive/…` automatically (reported as `corrected`; never for escapes/symlinks/absolute paths; never overwrites).
+- `finalize` reports **COMPLETE** (0) / **PARTIAL** (new exit 9: valid minimal checkpoint, optional step failed) / **NOT created**; optional steps never block the checkpoint; a corrupt config cannot block it; `finalize --minimal` for low-quota situations. Did-you-mean for unknown options and commands.
+- Concurrency protections are unchanged: hash conflicts still require re-read and reconcile; only re-derived operations (stamp) retry automatically.
+
 ### Fixed after independent review of the 2.1 candidate (each has a regression test in `tests/review.test.mjs`)
 - **Git argv injection:** a repo-controlled checkpoint `baseline` (e.g. `--output=file`) could reach `git` as an option; baselines must now be bare object ids, otherwise the checkpoint is `corrupt`. All git children run with `GIT_LITERAL_PATHSPECS=1`, and `commit` refuses globs/pathspecs and files that neither exist nor are tracked.
 - **`verify --paths`:** scopes are normalised; `..`, absolute paths, globs and non-existent paths are rejected (a scope matching nothing could never go stale); `.` means the whole repository.

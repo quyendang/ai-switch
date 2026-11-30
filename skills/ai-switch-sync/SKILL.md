@@ -15,7 +15,7 @@ Feature or migration done · major bug fixed · significant build/test passed or
 
 ## Steps (< 1 minute, < 500 tokens of writing)
 1. `ais status` (`ais init` if there is no `PROGRESS.md`).
-2. Change only what changed: `ais read <path>` → edit → `ais write <path> --expect-hash <hash> < content` (exit 5 = re-read and merge):
+2. Change only what changed: `ais read <path>` → edit → `ais write <path> --expect-hash <hash> < content` (exit 5 = re-read, merge, write again, ≤ 2 times):
    - current task + status words, the one next action;
    - new user requirement → C-n (`source: user`, quote it);
    - new/changed decision → D-n (old one `status: superseded`, never deleted);
@@ -28,3 +28,4 @@ Feature or migration done · major bug fixed · significant build/test passed or
 ## Rules
 - No `verified` without executed, current evidence · no secrets · never turn assumptions into constraints.
 - Don't rewrite everything each time or summarize summaries; compaction is `ai-switch-compact`.
+- **Errors:** read the `class:` line (or `--json` `error.class`), not just the exit code. `recoverable`/`reconcile` → apply the `try:` hints and retry (≤ 2 times, no user prompt needed); `critical` → stop and tell the user; do not work around it. Details: [protocol](../ai-switch/references/protocol.md).

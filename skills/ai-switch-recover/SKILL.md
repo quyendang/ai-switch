@@ -23,3 +23,5 @@ Use git history, the diff, and the user's recollection. Everything is `observed`
 ## Rules
 - Prefer asking over guessing when the answer is cheap for the user to give.
 - Commit nothing unless the user's git mode and request allow it; recovery output is memory files only.
+- **Errors:** read the `class:` line (or `--json` `error.class`), not just the exit code. `recoverable`/`reconcile` → apply the `try:` hints and retry (≤ 2 times, no user prompt needed); `critical` → stop and tell the user; do not work around it. Details: [protocol](../ai-switch/references/protocol.md).
+- A recovered checkpoint is reported as PARTIAL if any step failed; never claim a clean recovery you did not verify.

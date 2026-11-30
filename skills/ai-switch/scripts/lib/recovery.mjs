@@ -34,7 +34,7 @@ export function cmdSnapshot(ctx, flags, pos) {
   const op = pos[0] || 'list', all = listSnaps(ctx.root);
   if (op === 'create') { const m = createSnapshot(ctx, flags.reason || 'manual'); return emit(flags, m, `snapshot ${m.id} (${Object.keys(m.files).length} file(s)); machine-local, not committed`); }
   if (op === 'list') return emit(flags, all, all.length ? all.map((s) => `${s.id} ${s.reason} files=${Object.keys(s.files).length} head=${(s.head || '-').slice(0, 8)}`).join('\n') : 'no snapshots');
-  const s = all.find((x) => x.id === pos[1]); if (!s) throw new Fail(EXIT.NO_EVIDENCE, `no such snapshot: ${pos[1] || '(id missing)'}`);
+  const s = all.find((x) => x.id === pos[1]); if (!s) throw new Fail(EXIT.NO_EVIDENCE, `no such snapshot: ${pos[1] || '(id missing)'}`, { class: 'recoverable', valid: all.map((x) => x.id), suggest: ['run: snapshot list', 'pass one of the listed ids'] });
   if (op === 'show') return emit(flags, s, JSON.stringify(s, null, 2));
   if (op === 'restore') {
     const plan = Object.keys(s.files).map((rel) => ({ rel, differs: readSnapshot(ctx.root, rel).hash !== s.files[rel] })).filter((x) => x.differs);

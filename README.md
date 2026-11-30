@@ -79,7 +79,7 @@ PROGRESS.md                L0 entry point (+ freshness marker)       ~300–700 
 | Upkeep / recovery | `compact`, `gc`, `snapshot create\|list\|show\|restore`, `recover` |
 | Optional | `hooks print <agent>`, `hook <event>` |
 
-Exit codes: 0 ok · 1 usage · 2 no repo · 3 safety refusal · 4 missing evidence · 5 conflict · 6 secrets · 7 invalid memory · 8 corrupt file. `--json` on most commands; errors become `{ok:false,error:{code,name,message}}`. Unknown options are errors, not ignored.
+Exit codes: 0 ok · 1 usage · 2 no repo · 3 refusal · 4 missing evidence · 5 conflict · 6 secrets · 7 invalid memory · 8 corrupt file · 9 partial checkpoint. Every error also has a **class** (`recoverable`/`reconcile` = fix and retry ≤ 2×, `critical` = stop, `blocked`, `partial`) and `try:` hints — see the protocol's *Errors and self-healing*. `--json` on most commands; errors become `{ok:false,error:{code,name,message}}`. Unknown options are errors, not ignored.
 
 ## Safe Git
 

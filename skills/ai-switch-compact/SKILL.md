@@ -24,3 +24,5 @@ metadata:
 ## Rules
 - Active user constraints, unresolved blockers, and still-binding decisions stay active.
 - Archive first, then remove (a crash duplicates, never loses). Load archives only via `archive/INDEX.md`.
+- **Errors:** read the `class:` line (or `--json` `error.class`), not just the exit code. `recoverable`/`reconcile` → apply the `try:` hints and retry (≤ 2 times, no user prompt needed); `critical` → stop and tell the user; do not work around it. Details: [protocol](../ai-switch/references/protocol.md).
+- Compaction is optional: if `compact --apply` fails, memory is unchanged (archive-first); report it and continue — never block a checkpoint on it.

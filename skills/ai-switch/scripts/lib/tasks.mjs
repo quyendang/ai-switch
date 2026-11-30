@@ -24,13 +24,13 @@ const saveSession = (ctx, s) => { ensureLocal(ctx.root); fs.mkdirSync(sdir(ctx),
 export function cmdSession(ctx, flags, pos) {
   const op = pos[0] || 'list', st = gitState(ctx);
   const all = readSessions(ctx);
-  const byId = (id) => { const s = all.find((x) => x.id === id); if (!s) throw new Fail(EXIT.NO_EVIDENCE, `no such session on this worktree: ${id}`); return s; };
+  const byId = (id) => { const s = all.find((x) => x.id === id); if (!s) throw new Fail(EXIT.NO_EVIDENCE, `no such session on this worktree: ${id || '(none given)'}`, { class: 'recoverable', valid: all.map((x) => x.id), suggest: all.length ? [`use one of: ${all.map((x) => x.id).join(', ')}`] : ['run: session start --agent NAME'] }); return s; };
   if (op === 'list') return emit(flags, all, all.length ? all.map((s) => `${s.id} ${s.agent} task=${s.taskId || '-'} ${s.state}${s.stale ? ' STALE' : ''} last=${s.lastActivity}`).join('\n') : 'no sessions on this worktree');
   if (op === 'start') {
     // check-and-create under the local lock, so two simultaneous `start`s cannot both see "no other session"
     const s = withLock(ctx, () => {
       const others = readSessions(ctx).filter((x) => x.active);
-      if (others.length && !flags.shared) throw new Fail(EXIT.CONFLICT, `other active session(s) in this worktree: ${others.map((x) => `${x.id} (${x.agent})`).join(', ')}. Concurrent agents should use separate git worktrees. Use --shared to acknowledge the risk, or resume/release/takeover.`, { active: others.map((x) => x.id) });
+      if (others.length && !flags.shared) throw new Fail(EXIT.CONFLICT, `other active session(s) in this worktree: ${others.map((x) => `${x.id} (${x.agent})`).join(', ')}. Concurrent agents should use separate git worktrees. Use --shared to acknowledge the risk, or resume/release/takeover.`, { class: 'critical', suggest: ['STOP and tell the user: another agent is active here', 'use a separate git worktree, or ask the user before --shared'], active: others.map((x) => x.id) });
       const n = { id: sessionId(), agent: oneLine(flags.agent) || 'unknown', taskId: oneLine(flags.task) || null, branch: st.branch, worktree: st.worktree.id, created: nowIso(), lastActivity: nowIso(), state: 'active' };
       saveSession(ctx, n);
       return n;
@@ -50,7 +50,7 @@ export function cmdSession(ctx, flags, pos) {
   if (op === 'takeover') {
     const target = s; // the session being taken over
     if (!flags.agent) throw new Fail(EXIT.USAGE, 'takeover needs --agent NAME for the NEW session');
-    if (target.active && !flags.force) throw new Fail(EXIT.CONFLICT, `${target.id} is still active (last activity ${target.lastActivity}). Takeover of a live session needs --force and the user's explicit OK.`);
+    if (target.active && !flags.force) throw new Fail(EXIT.CONFLICT, `${target.id} is still active (last activity ${target.lastActivity}). Takeover of a live session needs --force and the user's explicit OK.`, { class: 'critical', suggest: ['STOP and ask the user before taking over a live session'] });
     const mine = { id: sessionId(), agent: oneLine(flags.agent), taskId: target.taskId, branch: st.branch, worktree: st.worktree.id, created: nowIso(), lastActivity: nowIso(), state: 'active', tookOver: target.id };
     saveSession(ctx, mine); target.state = 'released'; saveSession(ctx, target);
     for (const t of tasksIn(ctx.root).filter((t) => t.f.owner === target.id)) setTaskFields(ctx, t, { owner: mine.id, claimed_at: nowIso(), previous_owner: target.id });
@@ -78,7 +78,7 @@ function setTaskFields(ctx, task, patch) {
 export function cmdTask(ctx, flags, pos) {
   const [op, a, b] = pos;
   const st = gitState(ctx);
-  if (op !== 'list' && detectMode(ctx).mode !== 'advanced') throw new Fail(EXIT.REFUSED, 'tasks are an Advanced Mode feature. Lite mode stays one file; upgrade with: migrate --to advanced --apply (or init --mode advanced)');
+  if (op !== 'list' && detectMode(ctx).mode !== 'advanced') throw new Fail(EXIT.REFUSED, 'tasks are an Advanced Mode feature. Lite mode stays one file; upgrade with: migrate --to advanced --apply (or init --mode advanced)', { class: 'recoverable', suggest: ['Lite: record the task under "Current task" / "Next action" in PROGRESS.md instead', 'only if the user wants layered memory: init --mode advanced (new project) or migrate --to advanced --apply'] });
   const all = [...tasksIn(ctx.root), ...tasksIn(ctx.root, 'archive/tasks')];
   if (op === 'list') return emit(flags, all.map((t) => ({ id: t.id, status: t.f.status, owner: t.f.owner || null, title: t.title })), all.map((t) => `${t.id} [${t.f.status}] ${t.f.owner ? '@' + t.f.owner + ' ' : ''}${t.title}`).join('\n') || 'no tasks');
   if (op === 'new') {
@@ -89,17 +89,17 @@ export function cmdTask(ctx, flags, pos) {
     return emit(flags, { id }, `created ${id}`);
   }
   const t = tasksIn(ctx.root).find((x) => x.id === a);
-  if (!t) throw new Fail(EXIT.NO_EVIDENCE, `${a} not found in active tasks`);
+  if (!t) throw new Fail(EXIT.NO_EVIDENCE, `${a || '(no id)'} not found in active tasks`, { class: 'recoverable', valid: tasksIn(ctx.root).map((x) => x.id), suggest: ['run: task list', 'pass one of the listed TASK-n ids'] });
   if (op === 'claim') {
     const me = currentSessionId(flags);
     if (!me) throw new Fail(EXIT.USAGE, 'claim needs a session: `session start --agent NAME`, then pass --session ID (or set AI_SWITCH_SESSION)');
     const sessions = readSessions(ctx);
-    if (!sessions.some((s) => s.id === me)) throw new Fail(EXIT.NO_EVIDENCE, `unknown session ${me} on this worktree`);
+    if (!sessions.some((s) => s.id === me)) throw new Fail(EXIT.NO_EVIDENCE, `unknown session ${me} on this worktree`, { class: 'recoverable', valid: sessions.map((x) => x.id), suggest: ['run: session list', 'or session start --agent NAME for a new id'] });
     const owner = t.f.owner;
     if (owner && owner !== me) {
       const os = sessions.find((s) => s.id === owner);
       const live = os ? os.active : Date.now() - Date.parse(t.f.claimed_at || 0) < staleMs(ctx); // other worktree/machine: judge by claim age only
-      if (live || !flags.takeover) throw new Fail(EXIT.CONFLICT, `${t.id} is owned by ${owner}${live ? ' (active)' : ' (looks stale or released; add --takeover to claim it explicitly)'}. Pick another task or use a separate worktree.`, { owner, live });
+      if (live || !flags.takeover) throw new Fail(EXIT.CONFLICT, `${t.id} is owned by ${owner}${live ? ' (active)' : ' (looks stale or released; add --takeover to claim it explicitly)'}. Pick another task or use a separate worktree.`, { class: live ? 'critical' : 'recoverable', suggest: live ? [`STOP: ${t.id} is actively owned; pick another task or ask the user`] : [`the claim looks stale: retry with --takeover`], owner, live });
     }
     setTaskFields(ctx, t, { owner: me, claimed_at: nowIso(), branch: st.branch || '', worktree: st.worktree.id || '', ...(owner && owner !== me ? { previous_owner: owner } : {}) });
     const s = sessions.find((x) => x.id === me); if (s) { s.taskId = t.id; s.lastActivity = nowIso(); saveSession(ctx, s); }
@@ -107,7 +107,7 @@ export function cmdTask(ctx, flags, pos) {
   }
   if (op === 'set') {
     if (!STATUSES.includes(b)) throw new Fail(EXIT.USAGE, `status must be one of ${STATUSES.join('|')}`);
-    if (b === 'verified') { const problems = taskEvidence(ctx, t, (flags.verify || '').split(',').filter(Boolean)); if (problems.length) throw new Fail(EXIT.NO_EVIDENCE, `cannot mark ${t.id} verified:\n  ` + problems.join('\n  '), { problems }); }
+    if (b === 'verified') { const problems = taskEvidence(ctx, t, (flags.verify || '').split(',').filter(Boolean)); if (problems.length) throw new Fail(EXIT.NO_EVIDENCE, `cannot mark ${t.id} verified:\n  ` + problems.join('\n  '), { class: 'recoverable', suggest: ['run the missing verification: verify run --kind test --task ' + t.id + ' --criteria AC-n -- <cmd>', 'then: task set ' + t.id + ' verified --verify V-n', 'or leave the task as implemented / not-tested (never claim verified without evidence)'], problems }); }
     setTaskFields(ctx, t, { status: b });
     return emit(flags, { id: t.id, status: b }, `${t.id} -> ${b}`);
   }

@@ -24,3 +24,4 @@ Read-only until the user confirms. `ais` = `node ../ai-switch/scripts/ai-switch.
 - Do not install dependencies just to verify. Unavailable → "not tested".
 - Code beats notes when they disagree; say so.
 - No `PROGRESS.md`: say so and offer to just start.
+- **Errors:** read the `class:` line (or `--json` `error.class`), not just the exit code. `recoverable`/`reconcile` → apply the `try:` hints and retry (≤ 2 times, no user prompt needed); `critical` → stop and tell the user; do not work around it. Details: [protocol](../ai-switch/references/protocol.md).
