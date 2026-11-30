@@ -4,28 +4,27 @@ description: "Create a lightweight AI-Switch checkpoint without ending the sessi
 license: MIT
 compatibility: "Optional helper script needs Node.js 18+ and git. Everything also works manually with git and Markdown."
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
-
 # ai-switch-sync — quick checkpoint, session continues
 
-Same formats and rules as stop, but minimal and **never ends the session**. Helper `ais` = `node ../ai-switch/scripts/ai-switch.mjs`; see [protocol](../ai-switch/references/protocol.md).
+Minimal, **never ends the session**. `ais` = `node ../ai-switch/scripts/ai-switch.mjs`; rules: [protocol](../ai-switch/references/protocol.md).
 
-## When to run (suggest it yourself at these moments)
-Feature done · migration done · major bug fixed · significant build/test passed or failed · architecture decision changed · new user constraint learned · before a risky refactor · before your context is compacted · before a long or possibly-interrupting command. No hooks are assumed; you cannot see remaining quota, so prefer syncing early.
+## When (suggest it yourself)
+Feature or migration done · major bug fixed · significant build/test passed or failed · decision changed · new user constraint · before a risky refactor · before your context is compacted · before a long command. You cannot see remaining quota, so sync early. Optional hooks (`ais hooks print claude`) only remind; they never save.
 
-## Steps (aim for < 1 minute, < 500 tokens of writing)
-1. `ais status` (init with `ais init` if there is no `PROGRESS.md`).
-2. Edit only what changed, via `ais write <path> --expect-hash $(ais hash <path>) < content`:
-   - current task + status words; the one next action;
+## Steps (< 1 minute, < 500 tokens of writing)
+1. `ais status` (`ais init` if there is no `PROGRESS.md`).
+2. Change only what changed: `ais read <path>` → edit → `ais write <path> --expect-hash <hash> < content` (exit 5 = re-read and merge):
+   - current task + status words, the one next action;
    - new user requirement → C-n (`source: user`, quote it);
-   - new/changed decision → D-n (mark the old one `status: superseded`, never delete);
+   - new/changed decision → D-n (old one `status: superseded`, never deleted);
    - a failed approach worth not repeating (one line).
-3. New evidence only: `ais verify run --kind <build|test|lint|typecheck> -- <cmd>`; do not re-run everything.
-4. `ais stamp` (without `--ended`: the session is still open, so a crash later is detectable).
-5. Do **not** commit by default (git mode `manual`). Only if the user enabled a mode and this is a real milestone: `ais commit …` per the stop skill. Avoid noise commits.
-6. One-line confirmation: "Synced: <task> [<status>], next: <step>".
+3. New evidence only: `ais verify run --kind <build|test|lint|typecheck> [--task TASK-n] -- <cmd>`.
+4. `ais stamp --agent <name>` (no `--ended`: the session is still open, so a later crash is detectable).
+5. No commit by default (git mode `manual`). Only when the user enabled a mode and this is a real milestone: `ais commit …`. Avoid noise commits.
+6. One line: "Synced: <task> [<status>], next: <step>".
 
 ## Rules
-- Never mark `verified` without a record; never write secrets; never convert your assumptions into constraints.
-- Do not rewrite the whole memory each time; do not summarize earlier summaries — compaction is `ai-switch-compact`.
+- No `verified` without executed, current evidence · no secrets · never turn assumptions into constraints.
+- Don't rewrite everything each time or summarize summaries; compaction is `ai-switch-compact`.

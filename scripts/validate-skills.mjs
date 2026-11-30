@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 const ALLOWED = new Set(['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools']);
+const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, '..', 'package.json'), 'utf8')).version;
 let errors = 0;
 const err = (d, m) => { errors++; console.error(`✗ ${d}: ${m}`); };
 for (const d of fs.readdirSync(root).sort()) {
@@ -27,6 +28,7 @@ for (const d of fs.readdirSync(root).sort()) {
   if (!fm.description || fm.description.length > 1024) err(d, `description missing or > 1024 chars (${(fm.description || '').length})`);
   if (fm.compatibility && fm.compatibility.length > 500) err(d, 'compatibility > 500 chars');
   if (fm.metadata && Object.values(fm.metadata).some((v) => typeof v !== 'string')) err(d, 'metadata values must be strings');
+  if (fm.metadata && fm.metadata.version !== pkgVersion) err(d, `metadata.version '${fm.metadata.version}' != package.json ${pkgVersion}`);
   if (t.split('\n').length > 500) err(d, 'SKILL.md over 500 lines');
   for (const [, link] of t.matchAll(/\]\(((?!https?:|#)[^)\s]+)\)/g)) if (!fs.existsSync(path.join(root, d, link))) err(d, `broken relative link: ${link}`);
   if (!errors) console.log(`✓ ${d} (${t.split('\n').length} lines, description ${fm.description.length} chars)`);

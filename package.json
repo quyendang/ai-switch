@@ -1,6 +1,6 @@
 {
   "name": "ai-switch",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Universal project memory & handoff protocol for AI coding agents (no runtime dependencies).",
   "license": "MIT",
