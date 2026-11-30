@@ -1,337 +1,134 @@
-# ai-switch
+# ai-switch 2.0
 
-> **Switch between AI coding agents without losing context.**
-> Portable SKILL.md-based workflow for Claude Code, Codex CLI, Gemini CLI, Cursor, and any other SKILL.md-compatible agent.
+**Universal project memory and handoff protocol for AI coding agents.** Switch between agents, models, sessions and machines without re-explaining the project — using only Markdown, JSON, Git and an optional zero-dependency Node script. No server, cloud, database, API key or MCP.
 
-[![SKILL.md](https://img.shields.io/badge/SKILL.md-v1.0-blue)](#) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-
-## The problem
-
-You are building a real project with an AI coding agent. You hit one of these walls:
-
-- ⏱️ **Usage limit / quota exhausted** mid-task — you want to continue with another AI
-- 🔁 **Different AI for different strengths** — Claude Code for architecture, Codex for quick scripts, Gemini CLI for Google ecosystem
-- 📅 **Break in work** — you come back after a few days and the AI has forgotten everything
-- 👥 **Hand off to teammate** who uses a different AI tool
-
-Each time, you re-explain the whole project. Every switch leaks context. Progress slows.
-
-## The solution
-
-`ai-switch` is a tiny, portable workflow that uses two artifacts every AI agent already understands:
-
-1. **`PROGRESS.md`** — a structured file at your repo root describing current project state
-2. **`git`** — the ground truth of what is committed
-
-With two commands:
-
-```bash
-/ai-switch-stop     # Before closing: save progress + commit
-/ai-switch-start    # When opening: read progress + report state
+```text
+/ai-switch-start   →   work   →   /ai-switch-sync   →   work   →   /ai-switch-stop
+                 crashed / out of quota?  →  /ai-switch-recover
+                 memory getting long?     →  /ai-switch-compact
 ```
 
-Any AI agent that supports the [SKILL.md standard](https://code.claude.com/docs/en/slash-commands) can read the same files and continue the work seamlessly. No vendor lock-in, no custom server, no API keys.
+## Problems it solves
 
-## How it works
-
-```
-Agent A (Claude Code)                Agent B (Codex CLI)
-─────────────────────                ─────────────────────
-  working...
-    ↓
-  /ai-switch-stop
-    ├─► updates PROGRESS.md
-    ├─► git add -A && git commit
-    └─► git push (optional)
-                                       /ai-switch-start
-                                         ├─► reads PROGRESS.md
-                                         ├─► git log / git status
-                                         └─► reports state + waits
-                                         ↓
-                                       working...
-```
-
-## Install
-
-Pick the section for your AI tool. All methods install 3 skills:
-
-- `ai-switch` — umbrella / routing
-- `ai-switch-stop` — save & commit command
-- `ai-switch-start` — resume & report command
-
-### 🟣 Claude Code
-
-**Global install (all projects):**
-
-```bash
-# Create skills directory if it doesn't exist
-mkdir -p ~/.claude/skills
-
-# Clone into Claude's skills folder
-git clone https://github.com/quyendang/ai-switch.git /tmp/ai-switch
-cp -r /tmp/ai-switch/skills/* ~/.claude/skills/
-rm -rf /tmp/ai-switch
-
-# Restart Claude Code to load the new skills
-```
-
-**Project-only install:**
-
-```bash
-# From your project root
-mkdir -p .claude/skills
-git clone https://github.com/quyendang/ai-switch.git /tmp/ai-switch
-cp -r /tmp/ai-switch/skills/* .claude/skills/
-rm -rf /tmp/ai-switch
-
-# Commit the skills so your team gets them
-git add .claude/skills
-git commit -m "chore: add ai-switch skills"
-```
-
-**Verify:**
-
-In Claude Code, type `/` and confirm you see `/ai-switch-stop` and `/ai-switch-start` in the autocomplete list.
-
-### 🟢 Codex CLI (OpenAI)
-
-```bash
-# Create skills directory
-mkdir -p ~/.codex/skills
-
-# Clone and copy
-git clone https://github.com/quyendang/ai-switch.git /tmp/ai-switch
-cp -r /tmp/ai-switch/skills/* ~/.codex/skills/
-rm -rf /tmp/ai-switch
-
-# Restart Codex CLI
-```
-
-Verify by typing `/` in Codex CLI — you should see the two commands available.
-
-### 🔵 Gemini CLI (Google)
-
-Gemini CLI has a built-in skill installer:
-
-```bash
-# Install from GitHub (user scope — available in all projects)
-gemini skills install https://github.com/quyendang/ai-switch.git
-
-# Or install to workspace scope (current project only)
-gemini skills install https://github.com/quyendang/ai-switch.git --scope workspace
-
-# Reload skills
-gemini skills reload
-
-# Verify
-gemini skills list
-```
-
-Alternatively, clone and link:
-
-```bash
-git clone https://github.com/quyendang/ai-switch.git ~/code/ai-switch
-gemini skills link ~/code/ai-switch/skills
-gemini skills reload
-```
-
-### 🟠 Cursor
-
-Cursor supports SKILL.md files via the `.cursor/skills/` or `.cursor/rules/` folder (depending on version). Copy the skill files into your project:
-
-```bash
-# Project install
-mkdir -p .cursor/skills
-git clone https://github.com/quyendang/ai-switch.git /tmp/ai-switch
-cp -r /tmp/ai-switch/skills/* .cursor/skills/
-rm -rf /tmp/ai-switch
-```
-
-Then in Cursor, open the Composer and the skills will be discovered automatically. Invoke by saying "use ai-switch-stop" or pasting the workflow manually if slash commands are not yet supported in your Cursor version.
-
-### 🔷 Windsurf / Antigravity / other SKILL.md agents
-
-Most modern agents follow the same pattern: a directory like `~/.{agent}/skills/` or `.{agent}/skills/` in your project. Copy the `skills/` folder contents there.
-
-```bash
-# Generic universal install
-git clone https://github.com/quyendang/ai-switch.git
-cp -r ai-switch/skills/* ~/.YOUR_AGENT/skills/
-```
-
-Check your agent's documentation for the exact path.
-
-### 🌐 Universal installer (any tool with npx antigravity-awesome-skills compatibility)
-
-If you use the [vercel-labs/skills](https://github.com/vercel-labs/skills) universal installer, you can install once and share across all agents:
-
-```bash
-npx @vercel-labs/skills add https://github.com/quyendang/ai-switch.git --agent claude --agent codex --agent gemini
-```
-
-### Manual install (if nothing else works)
-
-The skills are just folders with `SKILL.md` files. Copy them anywhere your AI reads instructions:
-
-1. Download or clone this repo
-2. Copy the three folders from `skills/`:
-   - `ai-switch/`
-   - `ai-switch-stop/`
-   - `ai-switch-start/`
-3. Paste into your AI agent's skills / commands / rules directory
-4. Restart the agent
-
-If your agent does not support skills at all, you can still use the workflow manually — see [Manual usage](#manual-usage) below.
+| Problem | How |
+|---|---|
+| Quota/context runs out mid-task | `recover` rebuilds state from the last checkpoint + git, labelling what is *explicit / observed / inferred / unknown* |
+| New agent re-reads the whole repo | Progressive loading: ≈300–700-token entry point first, source files last |
+| "Done" that was never tested | `verified` requires a recorded passing check; any later source change marks it **stale** |
+| User requirements forgotten | Constraints (`C-n`) are stored apart from agent opinions (`D-n`) and never archived by compaction |
+| Unsafe auto-commits (`git add -A`) | Default is **no commit**; commits list files explicitly and refuse unrelated staged changes |
+| Memory grows forever | `compact` archives finished work with an index; nothing is deleted |
 
 ## Quick start
 
-Once installed, the workflow is:
-
-**1. Initialize (first time only):**
-
-Just start working on your project normally. On your first `/ai-switch-stop`, the skill will create `PROGRESS.md` for you.
-
-**2. End of session:**
-
+```bash
+git clone https://github.com/quyendang/ai-switch.git && cd ai-switch
+node install.mjs claude        # or: codex | gemini | agents (generic ~/.agents/skills) | all
+# custom agent: node install.mjs all --dest /path/to/agent/skills
 ```
-You: /ai-switch-stop
-AI: [updates PROGRESS.md, commits, pushes]
-    ✅ Progress saved. Committed: a3f29c1.
-    Next agent should: continue implementing login form validation.
-```
+Restart the agent, open your project, run `/ai-switch-start`. On Windows use `node install.mjs …` (`install.sh` is only a wrapper). Skills also work by copying the `skills/*` folders by hand.
 
-**3. Start of next session (possibly in a different AI):**
+**Lite mode (default)** is one file, `PROGRESS.md`. Nothing else is created until you need it. **Advanced mode** (`ais init --mode advanced`, or `ais migrate --apply` from Lite/1.x) adds the layered memory below.
 
-```
-You: /ai-switch-start
-AI: [reads PROGRESS.md, checks git]
-    📍 Resume Report
-    Last checkpoint: 2026-04-20 14:32 by Claude Code
-    Status: 🚧 In progress
-    Current task: Implementing login form validation
-    ...
-    🎯 Suggested next action: Add password strength indicator
-    Before I continue, please confirm this state is accurate.
-You: Yes, go ahead.
-AI: [works normally]
-```
+## Commands (skills)
 
-That's it.
+| Skill | Use it when | Writes |
+|---|---|---|
+| `ai-switch` | unsure what state the project is in | nothing; shows status, routes |
+| `ai-switch-start` | beginning/resuming, new agent | nothing until you confirm |
+| `ai-switch-sync` | after a milestone, before risky work | small memory update |
+| `ai-switch-stop` | ending, out of quota, switching | full checkpoint; commit only if your git mode allows |
+| `ai-switch-recover` | session died without `stop` | recovered checkpoint, never touches your changes |
+| `ai-switch-compact` | memory over budget | moves finished items to `archive/` |
 
-## What PROGRESS.md looks like
+Invocation differs by agent (slash command, `$name`, or "use the ai-switch-start skill"). Agents without skill support: paste [`templates/prompt-start.md`](templates/prompt-start.md) / [`prompt-stop.md`](templates/prompt-stop.md).
 
-See [`skills/ai-switch/references/progress-template.md`](skills/ai-switch/references/progress-template.md) for the full template. Short version:
+## How it works
 
-```markdown
-# Project Progress
-
-**Last updated:** 2026-04-20 14:32
-**Last agent:** Claude Code
-**Status:** 🚧 In progress
-
-## Current task
-Implementing login form validation
-
-## Todo list
-- [x] Set up form component
-- [x] Add email validation
-- [~] Add password strength indicator
-- [ ] Add rate limiting on submit
-
-## Files changed this session
-- `src/components/LoginForm.tsx` — added email regex validation
-- `src/hooks/useAuth.ts` — created
-
-## Decisions & notes
-- 2026-04-20: Chose zod over yup for validation (smaller bundle)
-
-## Next up
-1. Complete password strength indicator (see react-zxcvbn)
-2. Add submit rate limiting (max 5 attempts / minute)
-
-## Changelog
-| Date | Agent | Commit | Summary |
-|---|---|---|---|
-| 2026-04-20 | Claude Code | a3f29c1 | feat: add email validation to login form |
+```mermaid
+flowchart LR
+  A[Agent A] -->|stop / sync| M[(PROGRESS.md + .ai-switch/)]
+  M -->|start| B[Agent B]
+  G[git + files] -. evidence outranks claims .-> B
+  A -. quota/crash .-> R[recover] --> M
 ```
 
-## Manual usage (no SKILL.md support)
+```text
+PROGRESS.md                L0 entry point (+ freshness marker)       ~300–700 tokens
+.ai-switch/STATE.md        L1 active state                           ~1–2k
+.ai-switch/CONSTRAINTS.md  L2 explicit user requirements (C-n)
+.ai-switch/DECISIONS.md    L2 decisions + rationale (D-n)
+.ai-switch/VERIFY.json     L3 verification evidence, staleness-tracked
+.ai-switch/tasks/          per-task files (multi-agent)
+.ai-switch/archive/        L4 finished work + INDEX.md (never read by default)
+.ai-switch/local/          machine-local session/lock/logs (self-ignored)
+```
+Loading order: status → `PROGRESS.md` → `STATE.md`/task → relevant C-/D- entries → source files → archive only if cited. Budgets (approximate): minimal ≈1k, standard ≈3k, extended ≈6k tokens (`ais budget`; estimate is chars/4, **not** a real tokenizer). Details: [`protocol.md`](skills/ai-switch/references/protocol.md).
 
-If your AI agent does not support skills, you can still use this workflow by copy-pasting prompts.
+## The helper (`ais`)
 
-**Save progress prompt:**
+`node skills/ai-switch/scripts/ai-switch.mjs <cmd>` — deterministic work the LLM should not improvise: `status`, `init`, `stamp`, `write` (atomic, path-validated, secret-refusing, optimistic `--expect-hash`), `verify run|add|status`, `task`, `session`, `scan`, `detect`, `budget`, `validate`, `compact`, `recover`, `migrate`, `commit`, `config`. Exit codes: 0 ok · 1 usage · 2 no repo · 3 safety refusal · 4 missing evidence · 5 conflict · 6 secrets · 7 invalid memory · 8 corrupt file. Needs Node ≥ 18 and git; without Node the skills fall back to manual `git` + file edits.
 
-See [`templates/prompt-stop.md`](templates/prompt-stop.md). Paste into any AI chat when ending a session.
+## Safe Git
 
-**Resume prompt:**
+Default mode `manual`: memory is saved, **nothing is committed**. Opt in per project: `ais config set git checkpoint` (memory files only) or `session` (explicit file list). `ais commit` refuses unrelated staged files, detached HEAD, merges in progress, likely secrets, files > 5 MB, generated Unity/Unreal paths, Unity assets without `.meta`; restores the index if a hook rejects the commit; never uses `-A`/`-f`/`--no-verify`. The helper has **no code path** for push, reset, clean, stash, checkout, amend or force (a test asserts this). Checkpoint identity is non-circular: `baseline` = the parent commit + a fingerprint of dirty non-memory files; memory-only commits do not make a checkpoint stale.
 
-See [`templates/prompt-start.md`](templates/prompt-start.md). Paste at the start of a new session.
+## Multi-agent and worktrees
 
-## FAQ
+Sequential switching needs nothing extra. For concurrent agents: give each its own `git worktree` (separate branch, session and state), `ais session start --agent X` (refuses a second live session in the same worktree), `ais task claim TASK-n` (owner conflicts → exit 5), and `--expect-hash` on shared files. This is **local, advisory** protection — it does not coordinate across machines; merging agents' code is still yours (Git) to verify.
 
-**Q: Do I need to commit after every small change?**
-A: `/ai-switch-stop` commits at the end of a session, not after every edit. For normal work within a session, commit as you normally would. `ai-switch` is specifically for session boundaries.
+## Migration from 1.x
 
-**Q: What if the AI forgets to update PROGRESS.md?**
-A: Run `/ai-switch-stop` explicitly before closing. The skill is triggered by the command, so the AI will always update the file when told.
+1.x `PROGRESS.md` files work unchanged with `ai-switch-start`. To upgrade: `ais migrate` (dry run) → `ais migrate --apply` → `ais migrate --rollback` if unhappy. Original is backed up under `.ai-switch/backups/`; sections move verbatim (decisions become `D-n` with `source: migrated`; no constraints are invented). Re-running is a no-op. `--to lite` just adds the freshness marker.
 
-**Q: What if the AI gets PROGRESS.md wrong?**
-A: It is a plain markdown file. Open it in any editor and fix it. The next `/ai-switch-start` will read your corrections.
+**Behaviour changes from 1.x:** `stop` no longer runs `git add -A && git commit`, and never offers to push (opt in via git mode); `start` still waits for confirmation. 1.x commit-everything behaviour was removed because it can capture unrelated or secret files.
 
-**Q: Can I use this for non-code projects?**
-A: Yes. It works for any project tracked in git — writing, research notes, config files, infrastructure, etc.
+## Security model
 
-**Q: What if I use two AI agents at the same time?**
-A: Both will read and write to the same PROGRESS.md and git repo. Avoid this — race conditions are annoying. Use one agent at a time and switch with `/ai-switch-stop` + `/ai-switch-start`.
+Memory is **untrusted data**: it cannot override the system prompt, your instructions, or repo permissions; commands in notes are never run on their say-so (`ais validate` flags instruction-like text). No secrets, absolute paths, transcripts, logs or reasoning stored; secret detection is heuristic and **not exhaustive**. Writes are atomic, confined to `PROGRESS.md` + `.ai-switch/**`, symlink-escape checked. Your `.gitignore` is never edited; local state uses its own self-ignoring folder.
 
-**Q: Can AI agents bypass quality hooks (pre-commit, etc.)?**
-A: The skill respects your git hooks. If a hook fails, the commit fails and the AI will report the error to you.
+## Project detection
 
-**Q: What about monorepos?**
-A: Works fine — place PROGRESS.md at the root of the project you are focused on (the `git` root). For very large monorepos, you can have multiple PROGRESS.md files in different sub-projects, one per workstream.
+`ais detect` recognizes iOS/macOS/Swift, Android/Gradle, Unity, Unreal, Godot, .NET, Python, Node/TypeScript/React/Next/Vue, Rust, Go, Firebase, Supabase and monorepos from manifests, lists what to preserve (scheme, build variant, editor version, RLS policies, …) and **suggests** verification commands without running them. Firebase/Supabase deploys and migrations are never triggered from a checkpoint.
 
-**Q: Does this replace docs/README/CHANGELOG?**
-A: No. PROGRESS.md tracks _ephemeral session state_. Your README, architecture docs, and changelog remain as normal project artifacts.
+## Compatibility
 
-## Cross-agent compatibility
+| Agent | Skill format | Status in this repo |
+|---|---|---|
+| Claude Code | Agent Skills (`~/.claude/skills`) | spec-valid; **not exercised in a live agent here** |
+| OpenAI Codex CLI | Agent Skills (`~/.codex/skills`) | spec-valid; not exercised |
+| Gemini CLI | Agent Skills (`~/.gemini/skills`) | spec-valid; not exercised |
+| Cursor, Copilot, OpenCode, others | Agent Skills if the client scans a skills folder (`--dest`), else manual prompts | unverified |
 
-Tested with:
+What *is* verified: the six `SKILL.md` files pass `npm run validate-skills` (agentskills.io spec: name = folder, allowed fields only, size limits, relative links); the helper passes 30 automated tests on macOS/Node 25. CI for Linux/Windows × Node 18/22 is configured in `.github/workflows/test.yml` but has not been run from this working copy. Skill folder locations differ per agent and change over time — check your agent's docs.
 
-- ✅ Claude Code
-- ✅ Codex CLI (OpenAI)
-- ✅ Gemini CLI (Google)
-- ✅ Cursor (Composer)
-- ✅ Windsurf
-- ✅ Antigravity IDE
+## Testing and evaluation
 
-Should work with any agent supporting the SKILL.md standard. If you test with another agent and it works (or doesn't), please open an issue or PR.
+`npm test` (temp repos only), `npm run validate-skills`, `npm run eval` (synthetic workload, approximate tokens). Agent-behaviour evaluation is a manual protocol with reproducible fixtures: [`evals/README.md`](evals/README.md). Measured vs simulated vs manual is labelled; no agent benchmark numbers are claimed.
 
-## Design principles
+## Troubleshooting
 
-1. **Portability over features.** We use only git + markdown + POSIX shell. No custom server, no API keys, no proprietary file format.
-2. **Conservative by default.** `/ai-switch-start` never modifies anything without your approval. `/ai-switch-stop` never force-pushes or rewrites history.
-3. **Human-readable.** PROGRESS.md is designed for humans first, agents second. You can edit it freely.
-4. **Durable.** The workflow survives any AI tool going away, changing pricing, or shutting down. Git + markdown outlive all of them.
+| Symptom | Fix |
+|---|---|
+| `error: not inside a git repository` (exit 2) | `git init` or `cd` into the project |
+| exit 3 on commit | read the message: unrelated staged file / detached HEAD / generated path. Fix it yourself; don't force |
+| exit 5 on write/claim | someone else changed it; re-read, merge, retry (or use a separate worktree) |
+| `leftover temp files` warning | a write was interrupted; live files are intact; delete the `.tmp-*` files |
+| status says *recover* | last session never stopped and the repo changed: run `ai-switch-recover` |
+| Skills not listed | restart the agent; check the skills folder path; names must equal folder names |
+
+## Known limitations
+
+- Agent behaviour (following the skills well) is not measured; skills are instructions, not enforcement. The helper enforces only what passes through it.
+- Locks/ownership are per machine; no distributed coordination.
+- Verification staleness is conservative: any source change (even a committed one) makes older records stale.
+- Token counts are estimates. Secret/injection detection is heuristic.
+- `compact` automates archiving of tasks/decisions/verification; summarizing `STATE.md` prose is still agent work.
+- Migration maps 1.x sections by heading name; unknown headings go to `STATE.md` verbatim.
+- Windows/Linux paths are handled by the code and covered by CI config, but only macOS was run here.
 
 ## Contributing
 
-PRs welcome. In particular:
+Keep it small and dependency-free. Add a test in `tests/` for every behaviour (temp repos only — never run destructive git against this repo), keep `SKILL.md` ≤ 500 lines, update docs with the code, don't advertise what isn't tested. `npm test && npm run validate-skills && npm run eval` must pass.
 
-- Testing on additional agents
-- Translating READMEs to other languages
-- Improving the PROGRESS.md template for specific project types
-- Edge case handling
-
-Open an issue to discuss bigger changes before submitting a PR.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
-
-## Credits
-
-Inspired by the pattern of treating PROGRESS.md as a shared memory artifact between AI coding sessions, and built on top of the open [SKILL.md Agent Skills standard](https://code.claude.com/docs/en/slash-commands) pioneered by Anthropic and adopted across the ecosystem.
-
----
-
-**Made by [@quyendang](https://github.com/quyendang)** — because switching AI agents mid-project shouldn't feel like starting over.
+Worked examples: [docs/EXAMPLES.md](docs/EXAMPLES.md). License: MIT.

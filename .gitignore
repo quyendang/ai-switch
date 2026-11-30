@@ -16,3 +16,6 @@ build/
 # Local testing
 /test-repo/
 /tmp/
+
+# ai-switch dev
+.ai-switch/local/

@@ -1,0 +1,14 @@
+{
+  "name": "ai-switch",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Universal project memory & handoff protocol for AI coding agents (no runtime dependencies).",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "validate-skills": "node scripts/validate-skills.mjs",
+    "eval": "node evals/measure.mjs"
+  }
+}
