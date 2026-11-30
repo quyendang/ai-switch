@@ -18,7 +18,7 @@ export function readConfig(ctx) {
   if (!['standard', 'strict'].includes(cfg.security)) cfg.security = 'standard';
   if (!['minimal', 'standard', 'extended'].includes(cfg.budget)) cfg.budget = 'standard';
   for (const k of ['staleHours', 'maxFileMB', 'snapshotKeep', 'snapshotDays', 'logDays', 'maxLocalMB', 'hookMinIntervalSec']) if (!Number.isFinite(cfg[k]) || cfg[k] < 0) cfg[k] = DEFAULT_CFG[k];
-  if (cfg.schema > 2) throw new Fail(EXIT.INVALID, `config schema ${cfg.schema} is newer than this helper understands; upgrade ai-switch`);
+  if (cfg.schema > 2) throw new Fail(EXIT.INVALID, `config schema ${cfg.schema} is newer than this helper understands; upgrade ai-switch`, { class: 'blocked', suggest: ['tell the user to update ai-switch (node install.mjs <claude|agents|...>)'] });
   return (ctx.cache.cfg = cfg);
 }
 

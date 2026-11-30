@@ -9,10 +9,32 @@ export const MEM = '.ai-switch';
 export const HERE = path.dirname(fileURLToPath(import.meta.url)); // .../ai-switch/scripts/lib
 export const TPL_DIR = path.join(HERE, '..', '..', 'assets', 'templates');
 export const SKILL_DIR = path.join(HERE, '..', '..');
-export const EXIT = { OK: 0, USAGE: 1, NO_ROOT: 2, REFUSED: 3, NO_EVIDENCE: 4, CONFLICT: 5, SECRETS: 6, INVALID: 7, CORRUPT: 8 };
+export const EXIT = { OK: 0, USAGE: 1, NO_ROOT: 2, REFUSED: 3, NO_EVIDENCE: 4, CONFLICT: 5, SECRETS: 6, INVALID: 7, CORRUPT: 8, PARTIAL: 9 };
 const EXIT_NAMES = Object.fromEntries(Object.entries(EXIT).map(([k, v]) => [v, k]));
+// Error classes (self-healing contract; the exit code alone does NOT decide whether to stop):
+//   recoverable — a correctable mistake (bad argument/path, failed validation): apply `suggest`, retry at most TWICE.
+//   reconcile   — hash conflict: re-read, merge the other change into your content, write again (max twice). Never bypass the check.
+//   critical    — security, authorization, ownership or data-loss risk: STOP, report to the user, do not work around it.
+//   blocked     — the environment needs a user decision (e.g. no git repository).
+//   partial     — exit 9: the checkpoint is valid but some optional steps failed (see `failed`).
+export const MAX_RETRIES = 2;
+const DEFAULT_CLASS = { 1: 'recoverable', 2: 'blocked', 3: 'critical', 4: 'recoverable', 5: 'reconcile', 6: 'critical', 7: 'recoverable', 8: 'critical', 9: 'partial' };
 export class Fail extends Error {
+  // data may carry: class (override), suggest (string[]), valid (string[]) — plus any structured detail.
   constructor(code, msg, data) { super(msg); this.code = code; this.data = data; }
+  get class() { return (this.data && this.data.class) || DEFAULT_CLASS[this.code] || 'critical'; }
+  get suggest() { return (this.data && this.data.suggest) || []; }
+}
+export const recoverable = (code, msg, suggest, extra) => new Fail(code, msg, { class: 'recoverable', suggest, ...extra });
+export const critical = (code, msg, suggest) => new Fail(code, msg, { class: 'critical', ...(suggest ? { suggest } : {}) });
+// Nearest candidates by edit distance (for "did you mean").
+export function closest(x, list, n = 3) {
+  const d = (a, b) => { const m = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]); for (let j = 1; j <= b.length; j++) m[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return m[a.length][b.length]; };
+  return [...list].map((c) => [c, d(x.toLowerCase(), c.toLowerCase())]).filter(([c, k]) => k <= Math.max(2, Math.floor(c.length / 3)) || c.includes(x) || x.includes(c)).sort((a, b) => a[1] - b[1]).slice(0, n).map(([c]) => c);
+}
+// Run an idempotent, re-derived operation again after a lost compare-and-swap (the op must re-read its inputs each attempt).
+export function retryReconcile(fn, max = MAX_RETRIES) {
+  for (let i = 0; ; i++) { try { return fn(); } catch (e) { if (!(e instanceof Fail) || e.code !== EXIT.CONFLICT || e.class !== 'reconcile' || i >= max) throw e; } }
 }
 export const STATUSES = ['not-started', 'partial', 'implemented', 'verified', 'failed', 'blocked', 'not-tested', 'cancelled'];
 export const VERIFY_KINDS = ['build', 'test', 'lint', 'typecheck', 'runtime', 'manual', 'other'];
@@ -47,7 +69,7 @@ export function estimateTokens(t) {
 }
 
 // ---- argument parsing (strict: unknown flags and missing values are errors) ----
-const BOOL_FLAGS = new Set(['json', 'apply', 'dry-run', 'rollback', 'force', 'ended', 'help', 'recovered', 'detail', 'shared', 'takeover', 'allow-risky', 'strict', 'all']);
+const BOOL_FLAGS = new Set(['json', 'apply', 'dry-run', 'rollback', 'force', 'ended', 'help', 'recovered', 'detail', 'shared', 'takeover', 'allow-risky', 'strict', 'all', 'minimal']);
 const VALUE_FLAGS = new Set(['cwd', 'mode', 'to', 'agent', 'session', 'task', 'kind', 'scope', 'cmd', 'result', 'exit', 'evidence', 'level', 'budget', 'format', 'since', 'reason', 'limit', 'timeout', 'expect-hash', 'verify', 'provenance', 'criteria', 'paths', 'source', 'from', 'env', 'id', 'm', 'event', 'duration', 'target']);
 export function parseArgs(argv) {
   const pos = [], flags = {}, rest = [];
@@ -58,9 +80,9 @@ export function parseArgs(argv) {
     if (!x.startsWith('--')) { pos.push(x); continue; }
     const eq = x.indexOf('='), name = x.slice(2, eq > 0 ? eq : undefined);
     if (BOOL_FLAGS.has(name)) { flags[name] = eq > 0 ? x.slice(eq + 1) !== 'false' : true; continue; }
-    if (!VALUE_FLAGS.has(name)) throw new Fail(EXIT.USAGE, `unknown option --${name} (try: help)`);
+    if (!VALUE_FLAGS.has(name)) { const near = closest(name, [...BOOL_FLAGS, ...VALUE_FLAGS]); throw recoverable(EXIT.USAGE, `unknown option --${name}`, near.length ? [`did you mean ${near.map((x) => '--' + x).join(' or ')}?`, 'run: help'] : ['run: help for the valid options']); }
     const v = eq > 0 ? x.slice(eq + 1) : argv[++i];
-    if (v === undefined || (eq < 0 && v.startsWith('--'))) throw new Fail(EXIT.USAGE, `option --${name} needs a value`);
+    if (v === undefined || (eq < 0 && v.startsWith('--'))) throw recoverable(EXIT.USAGE, `option --${name} needs a value`, [`pass --${name} VALUE (or --${name}=VALUE)`]);
     flags[name] = v;
   }
   return { pos, flags, rest };
@@ -71,7 +93,8 @@ export function emit(flags, data, text) {
   process.stdout.write(flags.json ? JSON.stringify(data, null, 2) + '\n' : (text.endsWith('\n') ? text : text + '\n'));
 }
 export function errorPayload(e) {
-  return { ok: false, error: { code: e.code, name: EXIT_NAMES[e.code] || 'ERROR', message: e.message, ...(e.data ? { details: e.data } : {}) } };
+  const { class: _c, suggest: _s, ...details } = e.data || {};
+  return { ok: false, error: { code: e.code, name: EXIT_NAMES[e.code] || 'ERROR', class: e.class, ...(e.class === 'recoverable' || e.class === 'reconcile' ? { retry: { max: MAX_RETRIES } } : {}), message: e.message, ...(e.suggest.length ? { suggest: e.suggest } : {}), ...(Object.keys(details).length ? { details } : {}) } };
 }
 
 // ---- markdown helpers (headings are level-2 `## `) ----

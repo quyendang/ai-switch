@@ -115,14 +115,14 @@ export function safeCommit(ctx, cfg, files, msg) {
   const st = gitState(ctx);
   if (st.mergeState) throw new Fail(EXIT.REFUSED, `git operation in progress (${st.mergeState}); finish or abort it yourself first`);
   if (st.detached) throw new Fail(EXIT.REFUSED, 'detached HEAD: refusing to commit (easy to lose); check out a branch yourself');
-  if (exists(path.join(st.gitDir, 'index.lock'))) throw new Fail(EXIT.REFUSED, 'another Git process holds .git/index.lock; retry when it finishes');
+  if (exists(path.join(st.gitDir, 'index.lock'))) throw new Fail(EXIT.REFUSED, 'another Git process holds .git/index.lock', { class: 'recoverable', transient: true, suggest: ['wait a few seconds and retry the same command (at most twice)', 'if it persists, tell the user; never delete the lock yourself'] });
   const foreign = st.staged.filter((s) => !files.includes(s));
   if (foreign.length) throw new Fail(EXIT.REFUSED, `unrelated staged changes would be at risk: ${foreign.join(', ')}. Commit/unstage them yourself or ask the user.`);
   const already = files.filter((f) => st.staged.includes(f));
   if (already.length) throw new Fail(EXIT.REFUSED, `these files already have staged changes (possibly partial): ${already.join(', ')}. AI-Switch cannot guarantee preserving a partially staged file; unstage or commit them yourself.`);
   const tracked = new Set((git(root, ['ls-files', '-z', '--', ...files], { allowFail: true }) || '').split('\0').filter(Boolean)); // literal pathspecs (GIT_LITERAL_PATHSPECS), never globs
   const unknown = files.filter((f) => !tracked.has(f) && !exists(path.join(root, f)));
-  if (unknown.length) throw new Fail(EXIT.REFUSED, `not an existing or tracked file (globs/pathspecs are not expanded): ${unknown.join(', ')}`);
+  if (unknown.length) throw new Fail(EXIT.REFUSED, `not an existing or tracked file (globs/pathspecs are not expanded): ${unknown.join(', ')}`, { class: 'recoverable', suggest: ['list exact repo-relative file paths after --', 'check them with: git status --short'] });
   const problems = [];
   const det = ctx.detected || [];
   for (const f of files) {

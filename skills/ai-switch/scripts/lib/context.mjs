@@ -52,7 +52,7 @@ export function buildContext(ctx, flags) {
   const tasks = tasksIn(ctx.root);
   const stateTxt = read(`${MEM}/STATE.md`);
   let active = null;
-  if (flags.task) { active = tasks.find((t) => t.id === flags.task); if (!active) throw new Fail(EXIT.NO_EVIDENCE, `${flags.task} not found among active tasks`); }
+  if (flags.task) { active = tasks.find((t) => t.id === flags.task); if (!active) throw new Fail(EXIT.NO_EVIDENCE, `${flags.task} not found among active tasks`, { class: 'recoverable', valid: tasks.map((t) => t.id), suggest: [tasks.length ? `use one of: ${tasks.map((t) => t.id).join(', ')}` : 'omit --task (no active tasks)'] }); }
   else { const m = stateTxt && /^- id:\s*(TASK-\d+)/m.exec(stateTxt); active = (m && tasks.find((t) => t.id === m[1])) || (tasks.filter((t) => !['verified', 'cancelled'].includes(t.f.status)).length === 1 ? tasks.find((t) => !['verified', 'cancelled'].includes(t.f.status)) : null); }
   if (active) {
     add('task', 1, `${active.id} [${active.f.status || '?'}] ${active.title}${active.f.owner ? ` (owner ${active.f.owner})` : ''}`, active.file, true);

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { EXIT, Fail, MEM, exists, isMemoryPath, norm, sleep } from './util.mjs';
+import { EXIT, Fail, MEM, exists, isMemoryPath, norm, recoverable, sleep } from './util.mjs';
 import { spawnSync } from 'node:child_process';
 import { scanText } from './security.mjs';
 
@@ -18,7 +18,7 @@ export function assertSafeRel(root, rel) {
   while (!exists(probe)) probe = path.dirname(probe);
   const rr = fs.realpathSync(root), rp = fs.realpathSync(probe); // symlink / junction escape: nearest existing ancestor must stay inside
   if (rp !== rr && !rp.startsWith(rr + path.sep)) throw new Fail(EXIT.REFUSED, `path resolves outside repository: ${rel}`);
-  if (exists(abs) && fs.lstatSync(abs).isDirectory()) throw new Fail(EXIT.REFUSED, `${rel} is a directory`);
+  if (exists(abs) && fs.lstatSync(abs).isDirectory()) throw recoverable(EXIT.REFUSED, `${rel} is a directory`, [`write a file inside it, e.g. ${n}/<name>.md`]);
   return { rel: n, abs };
 }
 
@@ -59,7 +59,7 @@ export function withLock(ctx, fn) {
     try { fd = fs.openSync(lp, 'wx'); fs.writeSync(fd, `${token} ${new Date().toISOString()}\n`); break; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       try { if (Date.now() - fs.statSync(lp).mtimeMs > 30000) fs.unlinkSync(lp); } catch { /* raced with release */ }
-      if (Date.now() - t0 > 8000) throw new Fail(EXIT.CONFLICT, 'another ai-switch write holds the local lock (retry shortly; a stale lock expires after 30s)');
+      if (Date.now() - t0 > 8000) throw recoverable(EXIT.CONFLICT, 'another ai-switch write holds the local lock', ['wait a few seconds and retry the SAME command (a stale lock expires after 30s)'], { transient: true });
       sleep(15 + Math.floor(Math.random() * 35));
     }
   }
@@ -71,9 +71,19 @@ export function withLock(ctx, fn) {
 }
 export const staleLock = (ctx) => { try { const lp = lockFile(ctx); return exists(lp) ? { path: lp, ageSec: Math.round((Date.now() - fs.statSync(lp).mtimeMs) / 1000) } : null; } catch { return null; } };
 
+export const VALID_TARGETS = ['PROGRESS.md', `${MEM}/STATE.md`, `${MEM}/CONSTRAINTS.md`, `${MEM}/DECISIONS.md`, `${MEM}/tasks/TASK-<n>.md`, `${MEM}/archive/<name>.md`, `${MEM}/archive/INDEX.md`];
+// Deterministic correction for a wrong location of ARCHIVE text (e.g. docs/archive/x.md, archive/x.md, ai-switch/archive/x.md):
+// the part after the `archive` segment is kept and re-rooted under .ai-switch/archive/. Anything else has no safe automatic fix.
+export function suggestMemoryPath(n) {
+  const parts = n.split('/'), i = parts.findIndex((p) => /^archives?$/i.test(p));
+  if (i >= 0 && i < parts.length - 1) return `${MEM}/archive/${parts.slice(i + 1).join('/')}`;
+  if (/^archive[-_.]/i.test(parts[parts.length - 1])) return `${MEM}/archive/${parts[parts.length - 1]}`;
+  return null;
+}
+
 export function writeAtomic(ctx, rel, content, { expectHash } = {}) {
   const { rel: n, abs } = assertSafeRel(ctx.root, rel);
-  if (!isMemoryPath(n)) throw new Fail(EXIT.REFUSED, `ai-switch only writes PROGRESS.md and ${MEM}/** (got ${n})`);
+  if (!isMemoryPath(n)) { const fix = suggestMemoryPath(n); throw recoverable(EXIT.REFUSED, `ai-switch only writes PROGRESS.md and ${MEM}/** (got ${n})`, [...(fix ? [`use ${fix} instead`] : []), `valid targets: ${VALID_TARGETS.join(', ')}`], { valid: VALID_TARGETS, ...(fix ? { suggestedPath: fix } : {}) }); }
   if (!content.endsWith('\n')) content += '\n';
   const hits = scanText(content);
   if (hits.length) throw new Fail(EXIT.SECRETS, `likely secret in content (${hits.map((h) => `line ${h.line}: ${h.rule}`).join('; ')}); remove it and retry`);
@@ -81,7 +91,7 @@ export function writeAtomic(ctx, rel, content, { expectHash } = {}) {
     let mode;
     const cur = exists(abs) ? (mode = fs.statSync(abs).mode & 0o777, hashBuf(fs.readFileSync(abs))) : 'none';
     if (expectHash !== undefined && cur !== expectHash) {
-      throw new Fail(EXIT.CONFLICT, `${n} changed since you read it (you had ${String(expectHash).slice(0, 12)}, now ${cur.slice(0, 12)}). Re-read it with \`read\`, merge the other change into your content, and write again. Do not retry with the new hash and your old content.`, { path: n, expectedHash: expectHash, currentHash: cur, exists: cur !== 'none' });
+      throw new Fail(EXIT.CONFLICT, `${n} changed since you read it (you had ${String(expectHash).slice(0, 12)}, now ${cur.slice(0, 12)}). Re-read it with \`read\`, merge the other change into your content, and write again. Do not retry with the new hash and your old content.`, { class: 'reconcile', suggest: [`run: read ${n}`, 'merge the other change into your content', `write again with the NEW --expect-hash (at most twice; never reuse the new hash with your old content)`], path: n, expectedHash: expectHash, currentHash: cur, exists: cur !== 'none' });
     }
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(3).toString('hex')}-${path.basename(abs)}`);

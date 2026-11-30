@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { EXIT, Fail, MEM, PROVENANCE, VERIFY_KINDS, VERIFY_RESULTS, emit, exists, nowIso, norm, readText, sha } from './util.mjs';
+import { MAX_RETRIES, recoverable, EXIT, Fail, MEM, PROVENANCE, VERIFY_KINDS, VERIFY_RESULTS, emit, exists, nowIso, norm, readText, sha } from './util.mjs';
 import { ensureLocal, writeAtomic, readSnapshot } from './fsafe.mjs';
 import { gitState, srcFingerprint } from './git.mjs';
 import { redact } from './security.mjs';
@@ -45,11 +45,12 @@ export function normScope(ctx, raw) {
   if (!raw) return null;
   const out = [];
   for (const p of raw) {
-    if (/[*?[\]\n\r\0]/.test(p) || path.isAbsolute(p) || /^[A-Za-z]:/.test(p)) throw new Fail(EXIT.REFUSED, `--paths entry not allowed (absolute path, glob or control char): ${p}`);
+    if (path.isAbsolute(p) || /^[A-Za-z]:/.test(p)) throw new Fail(EXIT.REFUSED, `--paths entry not allowed (absolute path): ${p}`);
+    if (/[*?[\]\n\r\0]/.test(p)) throw recoverable(EXIT.REFUSED, `--paths entry not allowed (glob or control char): ${p}`, ['list literal files or directories, e.g. --paths src/,test/', 'use --paths . for the whole repository']);
     const n = norm(path.normalize(p)).replace(/\/+$/, '');
     if (n === '.' || n === '') return null;
     if (n === '..' || n.startsWith('../') || n.split('/').includes('..')) throw new Fail(EXIT.REFUSED, `--paths entry escapes the repository: ${p}`);
-    if (!exists(path.join(ctx.root, n))) throw new Fail(EXIT.USAGE, `--paths entry does not exist: ${p} (a scope that matches nothing would never go stale)`);
+    if (!exists(path.join(ctx.root, n))) throw recoverable(EXIT.USAGE, `--paths entry does not exist: ${p} (a scope that matches nothing would never go stale)`, ['check the spelling (paths are relative to the repo root)', 'or use --paths . for the whole repository']);
     out.push(n);
   }
   return out.length ? out : null;
@@ -68,7 +69,7 @@ function appendRecord(ctx, flags, partial) {
     const rec = { id, taskId: flags.task || null, criteria: csv(flags.criteria) || [], kind, cwd: '.', scopeNote: flags.scope || '', scopePaths, env: flags.env || `node ${process.version} ${process.platform}`, timestamp: nowIso(), revision: gitState(ctx).head, fingerprint, fpv: 2, ...(typeof partial === 'function' ? partial(id) : partial) };
     for (const k of ['command', 'evidence', 'scopeNote']) if (typeof rec[k] === 'string') rec[k] = redact(rec[k]).replace(/[\r\n]+/g, ' '); // a secret typed into a command line must not land in shared memory
     v.records.push(rec);
-    try { writeVerify(ctx, v, v.hash); return rec; } catch (e) { if (!(e instanceof Fail) || e.code !== EXIT.CONFLICT || attempt >= 4) throw e; }
+    try { writeVerify(ctx, v, v.hash); return rec; } catch (e) { if (!(e instanceof Fail) || e.code !== EXIT.CONFLICT || attempt >= MAX_RETRIES) throw e; }
   }
 }
 
@@ -83,8 +84,8 @@ export function cmdVerify(ctx, flags, pos, rest) {
     if (!VERIFY_RESULTS.includes(flags.result)) throw new Fail(EXIT.USAGE, `--result must be one of ${VERIFY_RESULTS.join('|')}`);
     const provenance = op === 'import' ? 'imported' : (flags.provenance || (flags.kind === 'manual' ? 'manual' : 'claimed'));
     if (!PROVENANCE.includes(provenance) || provenance === 'executed') throw new Fail(EXIT.USAGE, 'add/import cannot create "executed" records; use `verify run`. provenance: manual|imported|claimed');
-    if (op === 'import' && !flags.source) throw new Fail(EXIT.NO_EVIDENCE, 'import needs --source (e.g. the CI run URL or report name)');
-    if (flags.result === 'pass' && !flags.evidence && !flags.source && !flags.cmd) throw new Fail(EXIT.NO_EVIDENCE, 'a passing record needs --cmd, --evidence (what you observed) or --source; without evidence it is not recorded as a pass');
+    if (op === 'import' && !flags.source) throw recoverable(EXIT.NO_EVIDENCE, 'import needs --source (e.g. the CI run URL or report name)', ['add --source <CI run URL or report name>']);
+    if (flags.result === 'pass' && !flags.evidence && !flags.source && !flags.cmd) throw new Fail(EXIT.NO_EVIDENCE, 'a passing record needs --cmd, --evidence (what you observed) or --source; without evidence it is not recorded as a pass', { class: 'recoverable', suggest: ['actually run it: verify run --kind test -- <cmd>', 'or record what you observed: --evidence "..."', 'or record honestly: --result not-tested / unavailable'] });
     rec = appendRecord(ctx, flags, { provenance, result: flags.result, command: flags.cmd || null, exitCode: flags.exit != null ? +flags.exit : null, evidence: flags.evidence || flags.source || null, durationMs: null });
   } else if (op === 'run') {
     if (!rest.length) throw new Fail(EXIT.USAGE, 'usage: verify run --kind K [--task T --criteria AC-1 --paths src/,test/ --timeout SEC] -- <command> [args]');

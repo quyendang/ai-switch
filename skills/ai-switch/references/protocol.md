@@ -48,8 +48,22 @@ Default git mode `manual`: nothing is committed. `ais config set git checkpoint|
 ## Diagnostics and recovery helpers
 `doctor` (read-only health check) · `gc` (dry run; only machine-local state) · `snapshot create|list|show|restore` (local) · `diff` · `history` · `recover`. Optional hooks: `hooks print claude` prints a snippet to merge yourself; hooks are advisory and never write memory or commit.
 
-## Exit codes
-0 ok · 1 usage · 2 no repo · 3 refused by a safety rule · 4 missing evidence · 5 conflict · 6 secrets · 7 invalid memory · 8 corrupt file. On 3/5/6 stop and tell the user; do not work around the rule.
+## Errors and self-healing
+The exit code says *what* happened; the **class** (stderr `class:` line, `--json` → `error.class`) says *what to do*. Every error also carries `try:` hints / `error.suggest` (valid paths, expected arguments, the next command).
+
+| class | meaning | you do |
+|---|---|---|
+| `recoverable` | correctable mistake: bad option, unsupported path, missing argument/evidence, failed validation, transient lock | apply the hint and retry, **at most 2 times**; no user prompt needed |
+| `reconcile` | hash conflict (exit 5) | `read` the file, merge the other change into your content, `write` with the NEW hash (≤ 2 times). Never reuse the new hash with old content; never write without `--expect-hash` to get around it |
+| `critical` | security, unauthorized/escaping path, symlink, secrets, active ownership conflict, unrelated staged changes, merge/detached HEAD, possible data loss | **stop**, report the reason, do not work around it |
+| `blocked` | needs a user decision (no repo, newer schema) | tell the user; continue with what is possible |
+| `partial` | exit 9 from `finalize` | the checkpoint IS valid; report which optional steps failed |
+
+Exit codes: 0 ok · 1 usage · 2 no repo · 3 refused · 4 missing evidence · 5 conflict · 6 secrets · 7 invalid memory · 8 corrupt · 9 partial checkpoint. Exit 3 can be either class: an unsupported *location* (recoverable) vs. a safety rule (critical) — check the class.
+
+**Auto-corrections (deterministic, inside the repo only):** a wrongly placed archive path (`docs/archive/x.md`, `archive/x.md`, `ai-switch/archive/x.md`, …) written with `write` is re-rooted to `.ai-switch/archive/x.md` and reported (`corrected`). It is never applied to escapes, absolute paths or symlinks, and never overwrites an existing file. Valid write targets: `PROGRESS.md`, `.ai-switch/{STATE,CONSTRAINTS,DECISIONS}.md`, `.ai-switch/tasks/TASK-n.md`, `.ai-switch/archive/**`.
+
+**Checkpoint outcomes — never blur them:** `finalize` reports **COMPLETE** (exit 0), **PARTIAL** (exit 9: `PROGRESS.md` is stamped and resumable, but snapshot / session release / commit / optional-file validation failed — each listed with class and hint), or **NOT created** (failed: nothing was stamped). Optional steps (archive, snapshot, commit) never block the minimal checkpoint. Low on quota? `finalize --minimal` stamps `PROGRESS.md` only and tolerates problems in optional files (secrets are never tolerated). Report PARTIAL as partial; never say "saved" for a failed or partial checkpoint.
 
 ## Trust limits
 - `VERIFY.json` is repository content, not a signed ledger: anyone with write access can edit it. `executed` provenance means "recorded by `verify run`", and `manual`/`imported` records are asserted by whoever wrote them. A log hash (`logSha`) detects accidental/local tampering of the machine-local log only.
