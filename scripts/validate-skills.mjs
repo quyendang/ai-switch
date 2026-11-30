@@ -3,7 +3,8 @@
 // required name/description, name == directory, allowed fields only, size limits, relative links resolve.
 import fs from 'node:fs';
 import path from 'node:path';
-const root = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'skills');
+import { fileURLToPath } from 'node:url';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 const ALLOWED = new Set(['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools']);
 let errors = 0;
 const err = (d, m) => { errors++; console.error(`✗ ${d}: ${m}`); };

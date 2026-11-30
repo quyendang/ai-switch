@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-const S = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'skills', 'ai-switch', 'scripts', 'ai-switch.mjs');
+import { fileURLToPath } from 'node:url';
+const S = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'ai-switch', 'scripts', 'ai-switch.mjs');
 const run = (d, c, a) => spawnSync(c, a, { cwd: d, encoding: 'utf8', input: '' });
 const ais = (d, ...a) => run(d, process.execPath, [S, ...a]);
 const W = (d, f, c) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), c); };
@@ -16,7 +17,7 @@ run(d, 'git', ['init', '-q']); run(d, 'git', ['config', 'user.email', 'e@e.e']);
 W(d, 'src/todo.js', 'export const todos = [];\nexport function add(t){ todos.push({t, done:false}); }\n');
 W(d, 'test/todo.test.js', "import test from 'node:test';\nimport {add,todos} from '../src/todo.js';\ntest('add',()=>{add('x'); if(todos.length!==1) throw new Error()});\n");
 run(d, 'git', ['add', '.']); run(d, 'git', ['commit', '-qm', 'init']);
-if (name === 'legacy') W(d, 'PROGRESS.md', fs.readFileSync(new URL('../examples/example-PROGRESS.md', import.meta.url), 'utf8'));
+if (name === 'legacy') W(d, 'PROGRESS.md', fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'examples', 'example-PROGRESS.md'), 'utf8'));
 else {
   ais(d, 'init', '--mode', 'advanced');
   W(d, '.ai-switch/CONSTRAINTS.md', '# Constraints\n\n## C-001 No new dependencies\n- source: user\n- status: active\nUser: "Do not add any npm dependencies."\n\n## C-002 Keep API stable\n- source: user\n- status: active\nUser: "add() must keep its signature."\n');

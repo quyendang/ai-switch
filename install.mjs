@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-const src = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'skills');
+import { fileURLToPath } from 'node:url';
+const src = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 const target = args.find((a) => !a.startsWith('--') && a !== args[args.indexOf('--dest') + 1]) || 'help';
