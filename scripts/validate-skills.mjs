@@ -10,7 +10,7 @@ const err = (d, m) => { errors++; console.error(`✗ ${d}: ${m}`); };
 for (const d of fs.readdirSync(root).sort()) {
   const f = path.join(root, d, 'SKILL.md');
   if (!fs.existsSync(f)) continue;
-  const t = fs.readFileSync(f, 'utf8');
+  const t = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'); // Windows checkouts may use CRLF
   const m = /^---\n([\s\S]*?)\n---\n/.exec(t);
   if (!m) { err(d, 'missing YAML frontmatter'); continue; }
   const fm = {}; let cur = null;
