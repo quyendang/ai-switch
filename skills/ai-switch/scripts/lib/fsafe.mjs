@@ -57,7 +57,8 @@ export function withLock(ctx, fn) {
   const token = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
   for (;;) {
     try { fd = fs.openSync(lp, 'wx'); fs.writeSync(fd, `${token} ${new Date().toISOString()}\n`); break; } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      // Windows reports a lock file that is pending deletion (just released by another process) as EPERM/EACCES/EBUSY, not EEXIST: wait and retry
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
       try { if (Date.now() - fs.statSync(lp).mtimeMs > 30000) fs.unlinkSync(lp); } catch { /* raced with release */ }
       if (Date.now() - t0 > 8000) throw recoverable(EXIT.CONFLICT, 'another ai-switch write holds the local lock', ['wait a few seconds and retry the SAME command (a stale lock expires after 30s)'], { transient: true });
       sleep(15 + Math.floor(Math.random() * 35));

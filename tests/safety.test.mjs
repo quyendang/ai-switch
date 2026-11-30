@@ -87,7 +87,7 @@ test('concurrency: 8 parallel writers with the same expect-hash — exactly one 
   const h = ais(d, 'hash', '.ai-switch/STATE.md').out.trim();
   const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => aisAsync(d, ['write', '.ai-switch/STATE.md', '--expect-hash', h], `# State\nwriter-${i}\n${'x'.repeat(5000)}\n`)));
   assert.equal(rs.filter((r) => r.code === 0).length, 1, JSON.stringify(rs.map((r) => r.code)));
-  assert.equal(rs.filter((r) => r.code === 5).length, 7);
+  assert.equal(rs.filter((r) => r.code === 5).length, 7, JSON.stringify(rs.map((r) => [r.code, r.err.slice(0, 160)])));
   assert.match(R(d, '.ai-switch/STATE.md'), /^# State\nwriter-\d\nx{5000}\n$/);
   assert.deepEqual(fs.readdirSync(path.join(d, '.ai-switch')).filter((f) => f.startsWith('.tmp-')), []);
 });
