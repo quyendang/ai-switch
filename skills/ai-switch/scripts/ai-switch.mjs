@@ -545,7 +545,7 @@ function cmdVerify(ctx, flags, pos, rest) {
     const logRel = `${MEM}/local/logs/${id}.log`;
     ensureLocal(ctx.root); fs.mkdirSync(path.join(ctx.root, MEM, 'local', 'logs'), { recursive: true });
     fs.writeFileSync(path.join(ctx.root, logRel), out.slice(-20000));
-    const unavailable = r.error && r.error.code === 'ENOENT';
+    const unavailable = (r.error && r.error.code === 'ENOENT') || (r.status === 127) || (process.platform === 'win32' && r.status !== 0 && /is not recognized as an internal or external command|cannot find the (?:file|path)/i.test(out)); // cmd.exe reports a missing binary as exit 1
     const shown = [path.isAbsolute(rest[0]) ? path.basename(rest[0]) : rest[0], ...rest.slice(1)]; // no machine-specific absolute paths in shared memory
     rec = { ...base, id, command: shown.join(' '), result: unavailable ? 'unavailable' : r.status === 0 ? 'pass' : 'fail', exitCode: r.status, evidence: unavailable ? 'command not found' : `${logRel} (machine-local, not committed)` };
     process.stdout.write(out.split('\n').slice(-15).join('\n') + '\n');
