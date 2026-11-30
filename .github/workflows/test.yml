@@ -5,7 +5,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [18, 22]
+        node: [18, 20, 22]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -14,4 +14,5 @@ jobs:
       - run: git config --global user.email ci@example.com && git config --global user.name ci
       - run: npm test
       - run: npm run validate-skills
+      - run: node install.mjs agents --dest ./.ci-skills && node ./.ci-skills/ai-switch/scripts/ai-switch.mjs version
       - run: npm run eval

@@ -19,3 +19,4 @@ build/
 
 # ai-switch dev
 .ai-switch/local/
+/.ci-skills/

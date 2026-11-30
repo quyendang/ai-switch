@@ -45,10 +45,10 @@ test('2+3 stop/sync then resume: fresh; changes after clean stop => stale', () =
 
 test('4 agent switch: different agent reads same memory; session conflict is reported', () => {
   const d = repo(); ais(d, 'init', '--mode', 'advanced');
-  assert.equal(ais(d, 'session', 'start', '--agent', 'claude-code').code, 0);
+  const s1 = ais(d, 'session', 'start', '--agent', 'claude-code', '--json').json();
   const r = ais(d, 'session', 'start', '--agent', 'codex');
-  assert.equal(r.code, 5); assert.match(r.err, /another session is active/);
-  ais(d, 'session', 'end');
+  assert.equal(r.code, 5); assert.match(r.err, /other active session/);
+  ais(d, 'session', 'release', s1.id);
   assert.equal(ais(d, 'session', 'start', '--agent', 'codex').code, 0);
   assert.ok(fs.readFileSync(path.join(d, '.ai-switch', 'local', '.gitignore'), 'utf8').includes('*')); // local state not committable
   assert.equal(git(d, 'status', '--porcelain').includes('local'), false);
@@ -153,9 +153,11 @@ test('15 concurrent updates: stale expect-hash is a conflict; task ownership con
   const r = ais(d, 'write', '.ai-switch/STATE.md', '--expect-hash', h, '<<', '# State\nagent B\n');
   assert.equal(r.code, 5); assert.match(fs.readFileSync(path.join(d, '.ai-switch/STATE.md'), 'utf8'), /agent A/);
   ais(d, 'task', 'new', 'Build login');
-  assert.equal(ais(d, 'task', 'claim', 'TASK-001', '--session', 's-a').code, 0);
-  assert.equal(ais(d, 'task', 'claim', 'TASK-001', '--session', 's-b').code, 5);
-  assert.equal(ais(d, 'task', 'claim', 'TASK-001', '--session', 's-a').code, 0); // idempotent for the owner
+  const sa = ais(d, 'session', 'start', '--agent', 'a', '--json').json().id;
+  const sb = ais(d, 'session', 'start', '--agent', 'b', '--shared', '--json').json().id;
+  assert.equal(ais(d, 'task', 'claim', 'TASK-001', '--session', sa).code, 0);
+  assert.equal(ais(d, 'task', 'claim', 'TASK-001', '--session', sb).code, 5);
+  assert.equal(ais(d, 'task', 'claim', 'TASK-001', '--session', sa).code, 0); // idempotent for the owner
 });
 
 test('16+17 compaction archives verified tasks/superseded decisions, keeps constraints, loses nothing', () => {
@@ -163,11 +165,11 @@ test('16+17 compaction archives verified tasks/superseded decisions, keeps const
   W(d, '.ai-switch/CONSTRAINTS.md', '# Constraints\n\n## C-001 No ads\n- source: user\n- status: active\nNever show ads.\n');
   W(d, '.ai-switch/DECISIONS.md', '# Decisions\n\n## D-001 Use SQLite\n- source: agent\n- status: superseded\n- rationale: old\n\n## D-002 Use Postgres\n- source: user\n- status: active\n- supersedes: D-001\n');
   ais(d, 'task', 'new', 'Old work'); ais(d, 'task', 'new', 'Live work');
-  ais(d, 'verify', 'add', '--kind', 'test', '--cmd', 'npm test', '--result', 'pass', '--exit', '0');
+  assert.equal(ais(d, 'verify', 'run', '--kind', 'test', '--task', 'TASK-001', '--', process.execPath, '-e', '0').code, 0);
   const v = ais(d, 'verify', 'status', '--json').json()[0].id;
   assert.equal(ais(d, 'task', 'set', 'TASK-001', 'verified').code, 4); // no evidence reference
   assert.equal(ais(d, 'task', 'set', 'TASK-001', 'verified', '--verify', v).code, 0);
-  ais(d, 'verify', 'add', '--kind', 'test', '--cmd', 'npm test', '--result', 'pass', '--exit', '0'); // duplicate → older archived
+  assert.equal(ais(d, 'verify', 'run', '--kind', 'test', '--task', 'TASK-001', '--', process.execPath, '-e', '0').code, 0); // duplicate → older archived
   const before = fs.readFileSync(path.join(d, '.ai-switch/CONSTRAINTS.md'), 'utf8');
   assert.match(ais(d, 'compact').out, /would archive/); assert.ok(fs.existsSync(path.join(d, '.ai-switch/tasks/TASK-001.md')));
   assert.equal(ais(d, 'compact', '--apply').code, 0);
@@ -216,7 +218,7 @@ test('20 non-ASCII filenames and paths with spaces', () => {
   W(d, 'thư mục/tệp đẹp.txt', 'x'); W(d, 'sp ace/ünï.js', 'y');
   assert.deepEqual(status(d).changes, { staged: 0, unstaged: 0, untracked: 3 });
   const r = ais(d, 'recover', '--json').json(); assert.ok(r.git.untracked.includes('thư mục/tệp đẹp.txt'));
-  ais(d, 'config', 'set', 'git', 'session'); git(d, 'add', 'thư mục/tệp đẹp.txt');
+  ais(d, 'config', 'set', 'git', 'session');
   assert.equal(ais(d, 'commit', '-m', 'u', '--', 'thư mục/tệp đẹp.txt').code, 0);
 });
 
@@ -234,9 +236,9 @@ test('22 verification staleness and evidence rules', () => {
   const d = repo(); ais(d, 'init', '--mode', 'advanced');
   assert.equal(ais(d, 'verify', 'add', '--kind', 'test', '--result', 'pass').code, 4); // pass without evidence
   const run = ais(d, 'verify', 'run', '--kind', 'test', '--scope', 'unit', '--', process.execPath, '-e', 'process.exit(0)'); assert.equal(run.code, 0);
-  let rows = ais(d, 'verify', 'status', '--json').json(); assert.equal(rows[0].result, 'pass'); assert.equal(rows[0].stale, null); assert.equal(rows[0].exitCode, 0);
+  let rows = ais(d, 'verify', 'status', '--json').json(); assert.equal(rows[0].result, 'pass'); assert.equal(rows[0].freshness, 'current'); assert.equal(rows[0].provenance, 'executed'); assert.equal(rows[0].exitCode, 0);
   W(d, 'a.txt', 'changed after verification');
-  rows = ais(d, 'verify', 'status', '--json').json(); assert.equal(rows[0].stale, 'worktree-changed');
+  rows = ais(d, 'verify', 'status', '--json').json(); assert.equal(rows[0].freshness, 'stale');
   assert.equal(status(d).verification.stale, 1);
   ais(d, 'verify', 'run', '--kind', 'build', '--', process.execPath, '-e', 'process.exit(3)');
   assert.equal(status(d).verification.failing, 1);
@@ -280,7 +282,7 @@ test('context budget: estimates are labelled approximate and over-budget warns',
   const d = repo(); ais(d, 'init', '--mode', 'advanced');
   W(d, '.ai-switch/STATE.md', '# State\n' + 'word '.repeat(12000));
   const r = ais(d, 'budget', '--level', 'minimal', '--json').json();
-  assert.match(r.estimate, /NOT exact/); assert.ok(r.warnings.some((w) => /minimal/.test(w))); assert.ok(r.warnings.some((w) => /compact/.test(w)));
+  assert.match(r.estimate, /approximate/); assert.ok(r.warnings.some((w) => /minimal/.test(w))); assert.ok(r.warnings.some((w) => /compact/.test(w)));
   assert.equal(ais(d, 'budget', '--level', 'huge').code, 1);
 });
 
@@ -300,7 +302,8 @@ test('write keeps the previous checkpoint marker if the agent drops it', () => {
 });
 
 test('never pushes: commit reports pushed:false and the helper has no push code path', () => {
-  const src = fs.readFileSync(S, 'utf8');
+  const dir = path.dirname(S);
+  const src = [S, ...fs.readdirSync(path.join(dir, 'lib')).map((f) => path.join(dir, 'lib', f))].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   assert.ok(!/['"]push['"]|['"]--force['"]|['"]--hard['"]|['"]clean['"]|['"]stash['"]|['"]checkout['"]|['"]--no-verify['"]/.test(src));
 });
 
@@ -319,7 +322,7 @@ test('rejecting pre-commit hook: commit fails, hooks are not bypassed, original 
   const d = repo(); ais(d, 'init'); ais(d, 'config', 'set', 'git', 'checkpoint'); ais(d, 'stamp');
   fs.writeFileSync(path.join(d, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const r = ais(d, 'commit', '-m', 'cp', '--', 'PROGRESS.md');
-  assert.equal(r.code, 3); assert.match(r.err, /index restored/);
+  assert.equal(r.code, 3); assert.match(r.err, /staging area verified unchanged/);
   assert.equal(git(d, 'diff', '--cached', '--name-only'), '');
   assert.equal(git(d, 'rev-list', '--count', 'HEAD'), '1');
 });
